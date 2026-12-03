@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#EAF0F2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E181E" media="(prefers-color-scheme: dark)">
+<meta name="description" content="One podcast queue for doing the dishes.">
+<title>Dish Queue</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<!-- The queue and followed shows live in queue.js, which Claude updates each week. -->
+<script src="queue.js"></script>
+<style>
+/* Layout: one narrow column, the player as the only object on the page, everything else is quiet text around it.
+   Phone version: same look as the laptop player, with thumb-sized targets, safe-area padding and lock-screen controls. */
+:root {
+  --bg: #EAF0F2;
+  --surface: #F9FBFC;
+  --ink: #13222C;
+  --muted: #5A6B75;
+  --line: #CFDAE0;
+  --accent: #1D6A73;
+  --accent-ink: #F4FAFB;
+  --warn: #9A4A1F;
+  --font-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+  --font-body: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E181E; --surface: #15232B; --ink: #E2EBEF; --muted: #8DA0AA;
+    --line: #263843; --accent: #63B5BE; --accent-ink: #0B1A1E; --warn: #E39A6E;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E181E; --surface: #15232B; --ink: #E2EBEF; --muted: #8DA0AA;
+  --line: #263843; --accent: #63B5BE; --accent-ink: #0B1A1E; --warn: #E39A6E;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 var(--font-body);
+  padding-top: calc(28px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+}
+button { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.wrap { max-width: 560px; margin: 0 auto; display: grid; gap: 26px; }
+
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.brand { font: 700 1.35rem/1 var(--font-display); letter-spacing: -0.01em; margin: 0; }
+.count { color: var(--muted); font-size: 0.875rem; }
+
+.player {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 28px 24px 22px;
+  display: grid;
+  gap: 22px;
+}
+.eyebrow {
+  font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent); font-weight: 700; margin: 0 0 6px;
+}
+.title {
+  font: 500 clamp(1.4rem, 6vw, 1.85rem)/1.2 var(--font-display);
+  letter-spacing: -0.015em; margin: 0; text-wrap: balance; overflow-wrap: anywhere;
+}
+
+.progress { display: grid; gap: 4px; }
+input[type=range] {
+  width: 100%; margin: 0; accent-color: var(--accent); height: 34px; cursor: pointer; touch-action: pan-y;
+}
+.times {
+  display: flex; justify-content: space-between; gap: 8px;
+  font: 0.8125rem var(--font-mono); color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.controls { display: flex; align-items: center; justify-content: center; gap: 22px; }
+.play {
+  width: 92px; height: 92px; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--accent); color: var(--accent-ink);
+  display: grid; place-items: center;
+  transition: transform .12s ease;
+}
+.play:active { transform: scale(.96); }
+.play svg { width: 36px; height: 36px; fill: currentColor; }
+.skip {
+  background: none; border: 1px solid var(--line); color: var(--ink);
+  width: 60px; height: 60px; border-radius: 50%; cursor: pointer;
+  font: 500 0.875rem var(--font-mono);
+}
+.skip:active { border-color: var(--accent); }
+@media (hover: hover) { .skip:hover { border-color: var(--accent); } }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+.speed { display: flex; justify-content: center; gap: 2px; flex-wrap: wrap; }
+.speed button {
+  background: none; border: 1px solid transparent; color: var(--muted);
+  border-radius: 999px; padding: 0 9px; min-height: 40px; min-width: 40px; cursor: pointer;
+  font: 0.8125rem var(--font-mono);
+}
+.speed button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+.status { margin: 0; text-align: center; font-size: 0.9375rem; color: var(--muted); min-height: 1.5em; }
+.status.warn { color: var(--warn); }
+
+.next { display: grid; gap: 2px; padding: 0 4px; }
+.next .label { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.next .what { font-size: 0.9375rem; }
+
+.rule {
+  margin: 0; padding: 0 4px; font-size: 0.875rem; color: var(--muted);
+  border-top: 1px solid var(--line); padding-top: 18px;
+}
+
+.feed { margin: 0; padding: 0 4px; font-size: 0.8125rem; color: var(--muted); }
+details { padding: 0 4px; font-size: 0.875rem; color: var(--muted); }
+summary { cursor: pointer; padding: 6px 0; }
+details ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.quiet {
+  background: none; border: 0; padding: 10px 2px; color: var(--muted);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit;
+}
+.feed .quiet, .install .quiet { padding-block: 6px; }
+.confirm { display: inline-flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.install { margin: 0; padding: 0 4px; font-size: 0.875rem; }
+
+.empty { text-align: left; display: grid; gap: 8px; }
+.empty h2 { font: 500 1.4rem/1.2 var(--font-display); margin: 0; }
+.empty p { margin: 0; color: var(--muted); }
+
+@media (max-width: 380px) {
+  .player { padding: 24px 18px 18px; }
+  .controls { gap: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .play { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 class="brand">Dish Queue</h1>
+    <span class="count" id="count"></span>
+  </header>
+
+  <section class="player" id="player" aria-live="polite"></section>
+
+  <div class="next" id="next" hidden>
+    <span class="label">Up next</span>
+    <span class="what" id="nextWhat"></span>
+  </div>
+
+  <p class="rule">Last dish done, press pause. It picks up right here tomorrow.</p>
+
+  <p class="feed" id="feedBox" hidden><span id="feedNote"></span> <button class="quiet" id="recheck" hidden>Check again</button></p>
+
+  <details id="doneBox" hidden>
+    <summary id="doneSummary"></summary>
+    <ul id="doneList"></ul>
+  </details>
+
+  <p class="install" id="install" hidden><button class="quiet" id="installBtn">Install Dish Queue as an app</button></p>
+</div>
+
+<audio id="audio" preload="metadata"></audio>
+
+<script>
+(function () {
+  const LIST = typeof QUEUE !== "undefined" ? QUEUE : [];
+  const SHOWS = typeof FOLLOW !== "undefined" ? FOLLOW : [];
+  const START_AT = typeof RESUME !== "undefined" && RESUME ? RESUME : {};
+  const STORE = "dishQueue.v1";
+  const SPEEDS = [1, 1.25, 1.5, 1.75, 2];
+  const ART = [
+    { src: "icon-192.png", sizes: "192x192", type: "image/png" },
+    { src: "icon-512.png", sizes: "512x512", type: "image/png" }
+  ];
+  const audio = document.getElementById("audio");
+  const $ = id => document.getElementById(id);
+  const els = {
+    player: $("player"), count: $("count"), next: $("next"), nextWhat: $("nextWhat"),
+    doneBox: $("doneBox"), doneSummary: $("doneSummary"), doneList: $("doneList"),
+    feedBox: $("feedBox"), feedNote: $("feedNote"), recheck: $("recheck")
+  };
+
+  function load() {
+    const base = { pos: {}, done: {}, speed: 1.25, auto: [] };
+    try { return Object.assign(base, JSON.parse(localStorage.getItem(STORE) || "{}")); }
+    catch (e) { return base; }
+  }
+  const state = load();
+  function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {} }
+
+  // Starting places carried over from another device, used only where this device has none.
+  let seeded = false;
+  Object.keys(START_AT).forEach(id => {
+    if (state.pos[id] == null && !state.done[id] && START_AT[id] > 0) { state.pos[id] = Math.floor(START_AT[id]); seeded = true; }
+  });
+  if (seeded) save();
+
+  const allEpisodes = () => {
+    const seen = new Set(LIST.map(ep => audioKey(ep.audio)));
+    return LIST.concat(state.auto.filter(ep => !seen.has(audioKey(ep.audio))));
+  };
+  const queued = () => allEpisodes().filter(ep => !state.done[ep.id]);
+
+  /* Normalize an audio link: drop ad/analytics redirect prefixes and query strings
+     so the same episode is recognized however it was linked. */
+  function cleanAudio(url) {
+    const m = String(url).match(/([a-z0-9-]+\.simplecastaudio\.com\/[^?]+)/i);
+    return m ? "https://" + m[1] : String(url);
+  }
+  function audioKey(url) { return cleanAudio(url).split("?")[0].toLowerCase(); }
+
+  function parseDuration(s) {
+    if (!s) return 0;
+    const parts = String(s).trim().split(":").map(Number);
+    if (parts.some(isNaN)) return 0;
+    return parts.reduce((acc, p) => acc * 60 + p, 0);
+  }
+
+  /* ---------- Followed shows ----------
+     feeds.json is a snapshot of every followed feed, refreshed on the server every few hours,
+     so shows that block direct phone requests (Planet Money, Not Dead Yet) still come through.
+     Anything missing from it is fetched directly. */
+  async function readSnapshot() {
+    try {
+      const r = await fetch("feeds.json", { cache: "no-store" });
+      return r.ok ? await r.json() : null;
+    } catch (e) { return null; }
+  }
+  async function feedItems(f, snap) {
+    const s = snap && snap.feeds && snap.feeds[f.feed];
+    if (s && Array.isArray(s.items)) {
+      return s.items.map(it => ({
+        title: String(it.title || "").trim(), date: new Date(it.date),
+        seconds: Number(it.seconds) || 0, audio: it.audio || ""
+      }));
+    }
+    const res = await fetch(f.feed, { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status);
+    const xml = new DOMParser().parseFromString(await res.text(), "text/xml");
+    return Array.from(xml.getElementsByTagName("item")).map(it => {
+      const get = tag => (it.getElementsByTagName(tag)[0] || {}).textContent || "";
+      const enc = it.getElementsByTagName("enclosure")[0];
+      return {
+        title: get("title").trim(),
+        date: new Date(get("pubDate")),
+        seconds: parseDuration(get("itunes:duration")),
+        audio: enc ? enc.getAttribute("url") : ""
+      };
+    });
+  }
+
+  let checking = false, lastCheck = 0;
+  async function checkFeeds() {
+    if (checking || !SHOWS.length) return;
+    checking = true; lastCheck = Date.now();
+    els.feedBox.hidden = false; els.recheck.hidden = true;
+    els.feedNote.textContent = "Checking your shows for new episodes…";
+    let added = 0;
+    const failed = [];
+    try {
+      const snap = await readSnapshot();
+      await Promise.all(SHOWS.map(async f => {
+        try {
+          const since = new Date(f.since + "T00:00:00");
+          const items = (await feedItems(f, snap))
+            .filter(it => it.audio && it.date >= since)
+            .filter(it => !f.maxMinutes || !it.seconds || it.seconds / 60 <= f.maxMinutes)
+            .sort((a, b) => a.date - b.date);
+
+          const known = new Set(allEpisodes().map(ep => audioKey(ep.audio)));
+          Object.values(state.done).forEach(d => { if (d && d.key) known.add(d.key); });
+          // Only auto-added episodes count toward the cap, so a hand-picked backlog never blocks new releases.
+          const unplayed = queued().filter(ep => ep.auto && ep.show === f.show).length;
+          const fresh = items.filter(it => !known.has(audioKey(it.audio)));
+          // Prefer the newest when the per-show limit is tight.
+          const room = Math.max(0, (f.keep || 2) - unplayed);
+          fresh.slice(-room || fresh.length).slice(0, room).forEach(it => {
+            state.auto.push({
+              id: "auto-" + audioKey(it.audio).replace(/[^a-z0-9]/g, "").slice(-24),
+              show: f.show,
+              title: it.title,
+              minutes: Math.round(it.seconds / 60) || 0,
+              audio: cleanAudio(it.audio),
+              auto: true
+            });
+            added++;
+          });
+        } catch (e) {
+          failed.push(f.show);
+        }
+      }));
+    } finally {
+      checking = false;
+    }
+    if (added) save();
+    const parts = [added ? added + " new " + (added === 1 ? "episode" : "episodes") + " added from your shows." : "No new episodes from your shows."];
+    if (failed.length) parts.push("Couldn't check " + failed.join(", ") + ".");
+    els.feedNote.textContent = parts.join(" ");
+    els.recheck.hidden = false;
+    if (added) { if (!current) render(); else renderNextOnly(); }
+  }
+  els.recheck.onclick = checkFeeds;
+
+  /* ---------- Player ---------- */
+  let current = null;
+  let finishedMsg = "";
+  let scrubbing = false;
+
+  function fmt(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    sec = Math.floor(sec);
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    const mm = h ? String(m).padStart(2, "0") : String(m);
+    return (h ? h + ":" : "") + mm + ":" + String(s).padStart(2, "0");
+  }
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+  const ICON_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
+
+  function renderNext(q) {
+    els.count.textContent = q.length ? q.length + (q.length === 1 ? " episode" : " episodes") + " queued" : "";
+    const nxt = q[1];
+    els.next.hidden = !nxt;
+    if (nxt) els.nextWhat.textContent = nxt.title + " · " + nxt.show;
+  }
+  function renderNextOnly() { renderNext(queued()); }
+
+  function render() {
+    const q = queued();
+    current = q[0] || null;
+    renderNext(q);
+
+    if (!current) {
+      audio.removeAttribute("src");
+      audio.dataset.id = "";
+      els.player.innerHTML =
+        '<div class="empty"><h2>Queue is empty</h2>' +
+        '<p>' + (finishedMsg ? esc(finishedMsg) + " " : "") +
+        'Tell Claude in chat which episodes to add. The app picks up the new list the next time you open it.</p></div>';
+      finishedMsg = "";
+      clearMediaSession();
+      renderDone();
+      return;
+    }
+
+    els.player.innerHTML =
+      '<div><p class="eyebrow">' + esc(current.show) + '</p><h2 class="title">' + esc(current.title) + '</h2></div>' +
+      '<div class="progress">' +
+        '<input type="range" id="seek" min="0" max="' + Math.round((current.minutes || 1) * 60) + '" step="1" value="0" aria-label="Position in episode">' +
+        '<div class="times"><span id="elapsed">0:00</span><span id="left"></span></div>' +
+      '</div>' +
+      '<div class="controls">' +
+        '<button class="skip" id="back" aria-label="Back 30 seconds">−30</button>' +
+        '<button class="play" id="play" aria-label="Play">' + ICON_PLAY + '</button>' +
+        '<button class="skip" id="fwd" aria-label="Forward 30 seconds">+30</button>' +
+      '</div>' +
+      '<div class="speed" role="group" aria-label="Playback speed">' +
+        SPEEDS.map(s => '<button data-speed="' + s + '" aria-pressed="' + (s === state.speed) + '">' + s + '×</button>').join("") +
+      '</div>' +
+      '<p class="status" id="status">' + esc(finishedMsg || (state.pos[current.id] ? "Picking up where you stopped." : "Ready when the water is.")) + '</p>' +
+      '<div style="text-align:center"><span id="skipZone"><button class="quiet" id="skipEp">Skip this episode</button></span></div>';
+    finishedMsg = "";
+
+    wire();
+    if (audio.dataset.id !== current.id) {
+      audio.dataset.id = current.id;
+      audio.src = current.audio;
+      audio.playbackRate = state.speed;
+    }
+    if (!audio.paused) setPlayIcon(true);
+    updateTimes();
+    setMediaSession();
+    renderDone();
+  }
+
+  function renderDone() {
+    const done = allEpisodes().filter(ep => state.done[ep.id]);
+    els.doneBox.hidden = !done.length;
+    els.doneSummary.textContent = "Finished (" + done.length + ")";
+    els.doneList.innerHTML = done.map(ep => '<li>' + esc(ep.title) + ' · ' + esc(ep.show) + (state.done[ep.id].skipped ? " (skipped)" : "") + '</li>').join("");
+  }
+
+  function wire() {
+    $("play").onclick = toggle;
+    $("back").onclick = () => nudge(-30);
+    $("fwd").onclick = () => nudge(30);
+    const seek = $("seek");
+    // Drag to preview, let go to jump: one network seek per drag instead of dozens.
+    seek.oninput = () => { scrubbing = true; showTimes(Number(seek.value)); };
+    seek.onchange = () => { scrubbing = false; seekTo(Number(seek.value)); };
+    document.querySelectorAll("[data-speed]").forEach(b => b.onclick = () => {
+      state.speed = Number(b.dataset.speed); audio.playbackRate = state.speed; save();
+      document.querySelectorAll("[data-speed]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      updateTimes();
+    });
+    $("skipEp").onclick = () => {
+      $("skipZone").innerHTML = '<span class="confirm"><span>Skip it for good?</span>' +
+        '<button class="quiet" id="skipYes">Yes, skip</button><button class="quiet" id="skipNo">Keep it</button></span>';
+      $("skipYes").onclick = () => { finish(true); };
+      $("skipNo").onclick = () => {
+        $("skipZone").innerHTML = '<button class="quiet" id="skipEp">Skip this episode</button>';
+        wire();
+      };
+    };
+  }
+
+  function status(msg, warn) { const s = $("status"); if (s) { s.textContent = msg; s.classList.toggle("warn", !!warn); } }
+  function setPlayIcon(playing) {
+    const b = $("play"); if (!b) return;
+    b.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
+    b.setAttribute("aria-label", playing ? "Pause" : "Play");
+  }
+
+  function play() {
+    if (!current) return;
+    const p = audio.play();
+    if (p && p.catch) p.catch(err => {
+      if (err && err.name === "AbortError") return;
+      status("Couldn't start playback. Try pressing play again.", true);
+    });
+  }
+  function toggle() { if (!current) return; if (audio.paused) play(); else audio.pause(); }
+  function seekTo(t) {
+    if (!current) return;
+    const dur = isFinite(audio.duration) ? audio.duration : Infinity;
+    audio.currentTime = Math.max(0, Math.min(dur - 1, t));
+    persistPos(true); updateTimes(); syncPosition();
+  }
+  function nudge(d) { seekTo((audio.currentTime || 0) + d); }
+
+  let lastSaved = 0;
+  function persistPos(force) {
+    if (!current) return;
+    const t = audio.currentTime || 0;
+    if (!force && Math.abs(t - lastSaved) < 5) return;
+    lastSaved = t;
+    state.pos[current.id] = Math.floor(t);
+    save();
+  }
+
+  function duration() {
+    return isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (current.minutes || 0) * 60;
+  }
+  function showTimes(t) {
+    const dur = duration();
+    if ($("elapsed")) $("elapsed").textContent = fmt(t) + " / " + fmt(dur);
+    const leftMin = Math.max(0, Math.round((dur - t) / state.speed / 60));
+    if ($("left")) $("left").textContent = leftMin + " min left at " + state.speed + "×";
+  }
+  function updateTimes() {
+    if (!current) return;
+    const t = audio.currentTime || state.pos[current.id] || 0;
+    const seek = $("seek");
+    if (seek && !scrubbing) { seek.max = Math.round(duration()); seek.value = Math.floor(t); }
+    if (!scrubbing) showTimes(t);
+  }
+
+  function finish(skipped) {
+    if (!current) return;
+    audio.pause();
+    state.done[current.id] = { at: new Date().toLocaleDateString("en-CA"), skipped: !!skipped, key: audioKey(current.audio) };
+    delete state.pos[current.id];
+    save();
+    finishedMsg = skipped ? "Skipped." : "Episode finished. That's a good place to stop for tonight.";
+    audio.dataset.id = "";
+    render();
+  }
+
+  /* ---------- Lock screen, notification and headphone controls ---------- */
+  const MS = "mediaSession" in navigator ? navigator.mediaSession : null;
+  function setMediaSession() {
+    if (!MS || !current) return;
+    try { MS.metadata = new MediaMetadata({ title: current.title, artist: current.show, album: "Dish Queue", artwork: ART }); } catch (e) {}
+    const handlers = {
+      play: () => play(),
+      pause: () => audio.pause(),
+      stop: () => audio.pause(),
+      seekbackward: d => nudge(-((d && d.seekOffset) || 30)),
+      seekforward: d => nudge((d && d.seekOffset) || 30),
+      seekto: d => { if (d && typeof d.seekTime === "number") seekTo(d.seekTime); }
+    };
+    Object.keys(handlers).forEach(k => { try { MS.setActionHandler(k, handlers[k]); } catch (e) {} });
+  }
+  function clearMediaSession() {
+    if (!MS) return;
+    try { MS.metadata = null; MS.playbackState = "none"; } catch (e) {}
+  }
+  function syncPosition() {
+    if (!MS || !MS.setPositionState || !current) return;
+    const dur = audio.duration;
+    if (!isFinite(dur) || dur <= 0) return;
+    try { MS.setPositionState({ duration: dur, playbackRate: audio.playbackRate || 1, position: Math.min(dur, Math.max(0, audio.currentTime || 0)) }); } catch (e) {}
+  }
+
+  audio.addEventListener("loadedmetadata", () => {
+    const saved = current && state.pos[current.id];
+    if (saved && saved < audio.duration - 5) audio.currentTime = saved;
+    audio.playbackRate = state.speed;
+    updateTimes(); syncPosition();
+  });
+  audio.addEventListener("play", () => {
+    audio.playbackRate = state.speed;
+    setPlayIcon(true);
+    if (MS) MS.playbackState = "playing";
+    status("Playing.");
+    syncPosition();
+  });
+  audio.addEventListener("playing", () => status("Playing."));
+  audio.addEventListener("waiting", () => { if (!audio.paused) status("Loading…"); });
+  audio.addEventListener("pause", () => {
+    setPlayIcon(false);
+    if (MS) MS.playbackState = "paused";
+    persistPos(true);
+    syncPosition();
+    if (current && !audio.ended) status("Paused at " + fmt(audio.currentTime) + ". Saved for tomorrow.");
+  });
+  audio.addEventListener("ratechange", syncPosition);
+  audio.addEventListener("seeked", syncPosition);
+  audio.addEventListener("timeupdate", () => { persistPos(false); updateTimes(); });
+  audio.addEventListener("ended", () => finish(false));
+  audio.addEventListener("error", () => {
+    if (current && audio.getAttribute("src")) status("This episode's audio didn't load. Check your connection, or skip it and tell Claude.", true);
+  });
+
+  document.addEventListener("keydown", e => {
+    if (e.code === "Space" && !/INPUT|BUTTON|SUMMARY/.test(document.activeElement.tagName)) { e.preventDefault(); toggle(); }
+  });
+  window.addEventListener("pagehide", () => persistPos(true));
+
+  // An installed app can sit open in the background for days: when it comes back
+  // while paused, reload to pick up this week's list, or at least re-check the shows.
+  const loadedAt = Date.now();
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { persistPos(true); return; }
+    if (!audio.paused) return;
+    if (Date.now() - loadedAt > 6 * 3600e3) { location.reload(); return; }
+    if (Date.now() - lastCheck > 30 * 60e3) checkFeeds();
+  });
+
+  /* ---------- Install as an app ---------- */
+  let installEvt = null;
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; $("install").hidden = false; });
+  window.addEventListener("appinstalled", () => { installEvt = null; $("install").hidden = true; });
+  $("installBtn").onclick = async () => {
+    if (!installEvt) return;
+    installEvt.prompt();
+    try { await installEvt.userChoice; } catch (e) {}
+    installEvt = null; $("install").hidden = true;
+  };
+  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+  render();
+  checkFeeds();
+})();
+</script>
+</body>
+</html>
