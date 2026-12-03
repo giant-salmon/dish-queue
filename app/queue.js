@@ -6,6 +6,10 @@
    device by episode id, so updating this file keeps your place.
    ============================================================ */
 const QUEUE = [
+  /* One-off requests. next: true plays it right after the episode in progress. */
+  { id: "rfn-sam-emadi", show: "Room for Nuance", title: "The Sam Emadi Interview", minutes: 101, next: true,
+    audio: "https://mcdn.podbean.com/mf/web/j8vbiqwwrzdgx7h2/sam_podbeana7k18.mp3" },
+
   /* Carried over from the laptop player on Dec 2: its unfinished episodes, in order.
      The Oct 23 list is all finished or skipped. "auto: true" means it counts toward
      its show's "keep" limit below, the same as on the laptop. */

@@ -218,7 +218,17 @@ details ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
     const seen = new Set(LIST.map(ep => audioKey(ep.audio)));
     return LIST.concat(state.auto.filter(ep => !seen.has(audioKey(ep.audio))));
   };
-  const queued = () => allEpisodes().filter(ep => !state.done[ep.id]);
+  /* Episodes marked next: true jump the line: they play right after the episode
+     you're partway through, or first if you're not partway through one. */
+  const queued = () => {
+    const q = allEpisodes().filter(ep => !state.done[ep.id]);
+    const nexts = q.filter(ep => ep.next);
+    if (!nexts.length) return q;
+    const rest = q.filter(ep => !ep.next);
+    const started = ep => (state.pos[ep.id] || 0) > 0;
+    const head = rest.length && started(rest[0]) && !nexts.some(started) ? 1 : 0;
+    return rest.slice(0, head).concat(nexts, rest.slice(head));
+  };
 
   /* Normalize an audio link: drop ad/analytics redirect prefixes and query strings
      so the same episode is recognized however it was linked. */
